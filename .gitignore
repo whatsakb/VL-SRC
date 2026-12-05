@@ -1,0 +1,7 @@
+# build intermediates and local files
+recon/build/
+*.pdb
+*.log
+*.zip
+*.obj
+*.ilk
