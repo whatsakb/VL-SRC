@@ -32,6 +32,8 @@ public:
     // Creates the overlay ImGui context (on the overlay's current GL context).
     void init(HWND overlay, HWND game);
     void renderOverlay();   // call between Renderer::beginFrame/endFrame
+    // FUN_140152560: the External Text GUI, drawn by its overlay feed (TextGuiFeed::draw).
+    void renderHUD();
     void renderWindow();    // renders + presents the ClickGUI window
     void shutdown();
 
@@ -124,7 +126,6 @@ private:
     bool mcButton(unsigned pid); // FUN_140193e60 one picker entry
 
     void applyTheme();
-    void renderHUD();
 
     // ---- ClickGUI (one function per original render routine) ----
     void renderFrame();          // FUN_1401983a0 background, header, header2

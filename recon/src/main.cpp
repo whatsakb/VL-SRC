@@ -368,6 +368,20 @@ static DWORD WINAPI renderThread(LPVOID) {
     while (running && IsWindow(overlay)) {
         if (!auth.isAuthenticated()) break;
         if (s_watcherDone) break;   // FUN_1400aa490 returned (exit flag DAT_1404fcdcf + 1000 ms)
+        if (ModuleManager::get().exitRequested) {
+            // FUN_140027430 checks the exit flag (FUN_1400ab560) every frame: it stops drawing,
+            // Sleep(100), and destroys the overlay window. The ClickGUI loop is virtualized;
+            // measured live (2026-12-05): the original's GUI window is gone ~15 ms after the X
+            // click, and the payload unload + teardown then run with no window shown (process
+            // exit ~9 s later). RECON: both windows are hidden here (they are destroyed later in
+            // GUI/Renderer::shutdown, which still need the GL contexts), then wait for the
+            // watcher without rendering.
+            ShowWindow(GUI::get().getWindow(), SW_HIDE);
+            Sleep(100);
+            ShowWindow(overlay, SW_HIDE);
+            while (!s_watcherDone) Sleep(50);
+            break;
+        }
 
         if (!frameTick.elapsed(5)) {
             Sleep(1);

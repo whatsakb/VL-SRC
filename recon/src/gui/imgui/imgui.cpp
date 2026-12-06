@@ -6963,6 +6963,12 @@ static ImVec2 CalcWindowSizeAfterConstraint(ImGuiWindow* window, const ImVec2& s
     }
 
     // Minimum size
+    // RECON: 1.77 (the original's ImGui) applies no minimum here to AlwaysAutoResize windows;
+    // 1.93 clamps them to IMGUI_WINDOW_HARD_MIN_SIZE (4 px), which turned the 1-px "header2"
+    // separator (GUI::renderFrame, Begin flags 0x4f) into a 4-px grey bar. Child windows keep
+    // the 1.93 behaviour.
+    if ((window->Flags & ImGuiWindowFlags_AlwaysAutoResize) && !(window->Flags & ImGuiWindowFlags_ChildWindow))
+        return new_size;
     ImVec2 size_min = CalcWindowMinSize(window);
     return ImMax(new_size, size_min);
 }

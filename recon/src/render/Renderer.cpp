@@ -1,5 +1,6 @@
 #include "Renderer.h"
 #include "OverlayFeeds.h"
+#include "OverlayFont.h"
 #include "../gui/GUI.h"
 #include "../core/MainSession.h"
 #include <dwmapi.h>
@@ -34,6 +35,9 @@ bool Renderer::init(HWND targetWindow) {
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glClearColor(0.f, 0.f, 0.f, 0.f);
+    // FUN_140027430: FUN_14002cd90(100, 100) once the overlay's GL context is current; the real
+    // size follows on the first refit (FUN_140027120 -> FUN_14002cdf0).
+    OverlayFont::init(100, 100);
 
     m_running = true;
     return true;
@@ -131,6 +135,9 @@ void Renderer::updateGeometry() {
         RECT o = overlayRectFor(m_targetHwnd);
         m_width  = o.right - o.left;
         m_height = o.bottom - o.top;
+        // FUN_14002cdf0(W, H): the binary passes its viewport height (overlay + 30); the recon's
+        // viewport is the overlay itself (OverlayFont::drawText).
+        OverlayFont::setSize(m_width, m_height);
         SetWindowPos(m_overlayHwnd, nullptr, o.left, o.top, m_width, m_height,
                      SWP_NOZORDER | SWP_NOACTIVATE);
         UpdateWindow(m_overlayHwnd);

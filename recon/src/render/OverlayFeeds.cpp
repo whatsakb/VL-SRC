@@ -1,5 +1,6 @@
 #include "../core/Bridge.h"
 #include "OverlayFeeds.h"
+#include "OverlayFont.h"
 #include "../core/MainSession.h"
 #include "../core/TestLoader.h"
 #include "../core/ModuleManager.h"
@@ -33,16 +34,12 @@ bool optionSelected(EnumSetting* e, const char* option) {
     return e && e->value >= 0 && e->value < (int)e->options.size() && e->options[e->value] == option;
 }
 
-// The binary's overlay font (FUN_14002cd90 / FUN_14002bf70) is its own GL bitmap font; the
-// overlay ImGui font stands in for it. FUN_14002ce10 = width, FUN_14002ceb0 = draw.
-int textWidth(const char* s, int size) {
-    return (int)ImGui::GetFont()->CalcTextSizeA((float)size, FLT_MAX, 0.0f, s).x;
-}
-void drawText(const char* s, int x, int y, unsigned argb, int size) {
-    ImU32 col = IM_COL32((argb >> 16) & 0xff, (argb >> 8) & 0xff, argb & 0xff, (argb >> 24) & 0xff);
-    ImGui::GetForegroundDrawList()->AddText(ImGui::GetFont(), (float)size,
-                                            ImVec2((float)x, (float)y), col, s);
-}
+} // namespace
+
+// The overlay font (FUN_14002ce10 width / FUN_14002ceb0 draw): render/OverlayFont.cpp.
+namespace {
+using OverlayFont::textWidth;
+using OverlayFont::drawText;
 
 // FUN_1400bb750: gluProject over the game's matrices, except the perspective divide uses
 // -eye.z instead of clip.w. Returns false when that is 0 (the result is then left unset).
@@ -225,11 +222,12 @@ bool NametagsFeed::draw(Connection* c) {
 // FUN_140152d10: the "Text GUI" toggle (GUI feature +0x508).
 bool TextGuiFeed::isActive() { return GUI::get().m_textGui; }
 
-// FUN_140152500: "External" draws locally (FUN_140152560 = GUI::renderHUD, run from
-// GUI::renderOverlay); "Internal" hands the list to the game instead.
+// FUN_140152500: "External" draws locally (FUN_140152560 = GUI::renderHUD); "Internal"
+// hands the list to the game instead.
 bool TextGuiFeed::draw(Connection* c) {
     const bool external = GUI::get().m_textGuiMode == 0;
-    if (!external) sendInternal(c);
+    if (external) GUI::get().renderHUD();
+    else sendInternal(c);
     return external;
 }
 

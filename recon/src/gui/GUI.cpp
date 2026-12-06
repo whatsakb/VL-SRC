@@ -8,6 +8,7 @@
 #include "../core/Profiles.h"
 #include "../modules/misc/Macros.h"
 #include "../render/OverlayFeeds.h"
+#include "../render/OverlayFont.h"
 #include "../render/Renderer.h"
 #include "../core/Sync.h"
 #include "../core/SearchBlocks.h"
@@ -701,11 +702,10 @@ void GUI::renderOverlay() {
     // Overlay-mode feeds (FUN_140027430): only once the overlay connection exists.
     // FUN_140027430: feeds (and the External Text GUI, itself a feed) only while the last
     // FUN_140027120 result is set; feed heights are written there (Renderer::updateGeometry).
-    if (Renderer::get().feedsOn()) {
+    // The External Text GUI is drawn by its feed (TextGuiFeed::draw -> renderHUD), in feed
+    // order: Search, Nametags, Text GUI, ESP.
+    if (Renderer::get().feedsOn())
         OverlayFeeds::frame((int)ImGui::GetIO().DisplaySize.x, (int)ImGui::GetIO().DisplaySize.y);
-        if (m_textGui && m_textGuiMode == 0)   // "External" mode
-            renderHUD();
-    }
 
     ImGui::Render();
     ImGui_ImplOpenGL2_RenderDrawData(ImGui::GetDrawData());
@@ -4560,7 +4560,6 @@ void GUI::renderProfilesPage(bool inputs) {
 // is click-through: the binary polls the left button and cursor position directly.
 void GUI::renderHUD() {
     ImGuiIO& io = ImGui::GetIO();
-    ImDrawList* dl = ImGui::GetForegroundDrawList();
 
     int x = (int)m_textGuiX;
     int y = (int)m_textGuiY;
@@ -4583,10 +4582,17 @@ void GUI::renderHUD() {
                     m_hudGrabbed = true;
                 }
                 m_hudHeld = true;
-                // 40%-alpha black backdrop around the list while dragging
-                dl->AddRectFilled(ImVec2((float)(x - 2), (float)(y - 2)),
-                                  ImVec2((float)(x + 2 + m_hudWidth), (float)(m_hudBottom + 2)),
-                                  IM_COL32(0, 0, 0, 102));
+                // 40%-alpha black backdrop around the list while dragging: glColor4d(0, 0, 0,
+                // 0.4), glDisable(GL_TEXTURE_2D), one GL_QUADS, drawn immediately (before the
+                // text, in the overlay's top-down feed coordinates).
+                glColor4d(0.0, 0.0, 0.0, 0.4);
+                glDisable(GL_TEXTURE_2D);
+                glBegin(GL_QUADS);
+                glVertex2d((double)(x - 2), (double)(y - 2));
+                glVertex2d((double)(x + 2 + m_hudWidth), (double)(y - 2));
+                glVertex2d((double)(x + 2 + m_hudWidth), (double)(m_hudBottom + 2));
+                glVertex2d((double)(x - 2), (double)(m_hudBottom + 2));
+                glEnd();
                 x = pt.x - m_hudGrabDX;
                 y = pt.y - m_hudGrabDY;
                 // FUN_140152560: +0x24 = 1, so Internal mode re-sends 1003 with the new spot.
@@ -4608,35 +4614,34 @@ void GUI::renderHUD() {
     m_textGuiY = (float)y;
     if (TextGuiFeed* f = OverlayFeeds::textGui()) { f->x = x; f->y = y; }   // same object +0x18/+0x1c
 
-    // One line per enabled module, 18 px apart. Text colour = the entry's +0xc, written by the
-    // registrar FUN_1400b9780 (ModuleManager::init, TTD 2026-12-03). FUN_14002ceb0 reads it as
-    // ARGB (A >>24, R >>16, G >>8, B low byte). With Chroma, the hue steps -10 deg per line from
-    // a base hue that advances 1 deg per frame, and the colour is packed
+    // One line per listed registry entry, 18 px apart. FUN_140152560 walks the whole registry
+    // (FUN_14000ac10: the features first, then the modules) and lists every entry with +0x216
+    // (enabled) set and +0x11 clear. +0x11 is set only by the ctors of Sync settings (0,
+    // FUN_1401814f0), Hide (-2, FUN_140173f90), In-Game GUI (-8) and Self Destruct (-9,
+    // FUN_14017dad0) -- the features that can be enabled are thereby all kept off the list.
+    // Text colour = the entry's +0xc, written by the registrar FUN_1400b9780 (ModuleManager::init,
+    // TTD 2026-12-03), read as ARGB by FUN_14002ceb0. With Chroma, the hue steps -10 deg per line
+    // from a base hue that advances 1 deg per frame, and the colour is packed
     // r | g<<8 | b<<16 | 0xff000000 (0x140152913) -- read back as ARGB, so red and blue swap.
-    auto argb = [](unsigned v) {
-        return IM_COL32((v >> 16) & 0xff, (v >> 8) & 0xff, v & 0xff, (v >> 24) & 0xff);
-    };
+    auto flag11 = [](int id) { return id == 0 || id == -2 || id == -8 || id == -9; };
     int lineY = y;
     float hue = m_hudHue;
-    for (auto& mod : ModuleManager::get().getModules()) {
-        if (!mod->isEnabled()) continue;
-        ImU32 col = argb(mod->regColor);
+    auto& feats = ModuleManager::get().getFeatures();
+    auto& mods  = ModuleManager::get().getModules();
+    for (auto* list : { &feats, &mods }) for (auto& mod : *list) {
+        if (!mod->isEnabled() || flag11(mod->getId())) continue;
+        unsigned col = mod->regColor;
         if (m_chromaTextGui) {
             hue -= 10.0f;
             if (hue <= 0.0f) hue = 360.0f;
             float r, g, b;
             ImGui::ColorConvertHSVtoRGB(hue / 360.0f, 1.0f, 1.0f, r, g, b);
-            const unsigned packed = (unsigned)(int)(r * 255.0f) | ((unsigned)(int)(g * 255.0f) << 8)
-                                  | ((unsigned)(int)(b * 255.0f) << 16) | 0xff000000u;
-            col = argb(packed);
+            col = (unsigned)(int)(r * 255.0f) | ((unsigned)(int)(g * 255.0f) << 8)
+                | ((unsigned)(int)(b * 255.0f) << 16) | 0xff000000u;
         }
-        const char* name = mod->getName().c_str();
-        // FUN_14002d010(name, x, y, colour, size 0x14): shadow pass FUN_14002ceb0 at (x+1, y+1)
-        // in 0xcc000000, then the text; its result (the width) feeds the drag box width.
-        const float fs = 20.0f;
-        dl->AddText(ImGui::GetFont(), fs, ImVec2((float)(x + 1), (float)(lineY + 1)), IM_COL32(0, 0, 0, 0xcc), name);
-        dl->AddText(ImGui::GetFont(), fs, ImVec2((float)x, (float)lineY), col, name);
-        int w = (int)ImGui::GetFont()->CalcTextSizeA(fs, FLT_MAX, 0.0f, name).x;
+        // FUN_14002d010(name, x, y, colour, size 0x14): shadow pass at (x+1, y+1) in 0xcc000000,
+        // then the text; its result (the width) feeds the drag box width.
+        const int w = OverlayFont::drawTextShadow(mod->getName().c_str(), x, lineY, col, 0x14);
         if (m_hudWidth < w) m_hudWidth = w;          // never shrinks, as in the binary
         lineY += 18;
     }
