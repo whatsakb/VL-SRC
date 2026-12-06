@@ -3042,6 +3042,20 @@ static bool ownsSetting(const Module* m, const Setting* s) {
     return false;
 }
 
+// The registry entry a setting belongs to. In the binary every setting syncs itself with the
+// ctx its ctor received (the owner's id), wherever it is drawn; the recon's sync sites used
+// the open module only, so settings drawn on the Options page (feature -4: Text GUI, Mode,
+// Chroma, ...) never reached the payload after the initial push (fixed 2026-12-05: the
+// in-game Text GUI stayed on / stayed Internal).
+static Module* settingOwner(Module* open, const Setting* s) {
+    if (ownsSetting(open, s)) return open;
+    ModuleManager& mm = ModuleManager::get();
+    for (auto& f : mm.getFeatures()) if (ownsSetting(f.get(), s)) return f.get();
+    for (auto& m : mm.getModules())  if (ownsSetting(m.get(), s)) return m.get();
+    if (Module* g = mm.global()) if (ownsSetting(g, s)) return g;
+    return nullptr;
+}
+
 bool GUI::renderSetting(Setting* s) {
     using namespace ImGui;
     bool changed = false;
@@ -3059,7 +3073,7 @@ bool GUI::renderSetting(Setting* s) {
         }
         float a = it->second.step(b->value) / 100.0f;
         changed = toggleWidget(b->name.c_str(), b->name.c_str(), &b->value, ImVec2(36, 19), a);
-        if (changed && ownsSetting(m_openModule, b)) Sync::boolValue(m_openModule, b);
+        if (changed) if (Module* own = settingOwner(m_openModule, b)) Sync::boolValue(own, b);
         PopStyleColor(1);
         PopStyleVar(1);
         settingTooltip(b);                                   // 0x14001c63f
@@ -3087,7 +3101,7 @@ bool GUI::renderSetting(Setting* s) {
             // it to "%d" for S32).
             changed = sliderWidget(i->name.c_str(), i->name.c_str(), ImGuiDataType_S32, &i->value, &i->min, &i->max, "%d");
         }
-        if (changed && ownsSetting(m_openModule, i)) Sync::intValue(m_openModule, i);
+        if (changed) if (Module* own = settingOwner(m_openModule, i)) Sync::intValue(own, i);
         PopStyleVar(1);
         PopStyleColor(1);
         PopStyleVar(1);
@@ -3118,7 +3132,7 @@ bool GUI::renderSetting(Setting* s) {
             changed = sliderWidget(r->name.c_str(), r->name.c_str(), ImGuiDataType_S32, &v, &mn, &mx, "%d");
             if (changed) r->lo = (float)v;
         }
-        if (changed && ownsSetting(m_openModule, r)) Sync::rangeValue(m_openModule, r);
+        if (changed) if (Module* own = settingOwner(m_openModule, r)) Sync::rangeValue(own, r);
         PopStyleVar(1);
         PopStyleColor(1);
         PopStyleVar(1);
@@ -3130,16 +3144,16 @@ bool GUI::renderSetting(Setting* s) {
         PushStyleVar(ImGuiStyleVar_GrabMinSize, 8.0f);
         changed = rangeWidget(r->name.c_str(), r->name.c_str(), &r->lo, &r->hi, r->absMin, r->absMax,
                               r->hundredths ? "%.2f" : "%.0f", 1.0f);
-        if (changed && ownsSetting(m_openModule, r)) Sync::rangeValue(m_openModule, r);
+        if (changed) if (Module* own = settingOwner(m_openModule, r)) Sync::rangeValue(own, r);
         PopStyleVar(1);
         settingTooltip(r);                                   // 0x140164fec
     } else if (auto* tc = dynamic_cast<ChatColorSetting*>(s)) {
         // FUN_140023810; a change goes through FUN_1400228b0 (set + message 112).
-        if (chatColorWidget(tc)) { changed = true; if (ownsSetting(m_openModule, tc)) Sync::enumValue(m_openModule, tc); }
+        if (chatColorWidget(tc)) { changed = true; if (Module* own = settingOwner(m_openModule, tc)) Sync::enumValue(own, tc); }
     } else if (auto* e = dynamic_cast<EnumSetting*>(s)) {
         // A changed enum/colour pushes message 112/114 through its sync slot
         // (vtables 0x140442eb8 / 0x140442e60 → FUN_140022840 / FUN_14001ec70).
-        if (enumWidget(e)) { changed = true; if (ownsSetting(m_openModule, e)) Sync::enumValue(m_openModule, e); }
+        if (enumWidget(e)) { changed = true; if (Module* own = settingOwner(m_openModule, e)) Sync::enumValue(own, e); }
         settingTooltip(e);                                   // 0x1400226e4
         if (g_curSettings)
             for (Setting* k : childrenOf(*g_curSettings, e))
@@ -3156,7 +3170,7 @@ bool GUI::renderSetting(Setting* s) {
         PopStyleVar(1);
         if (r == 1) {
             if (IsMouseDoubleClicked(0)) c->rainbow = !c->rainbow;
-            if (ownsSetting(m_openModule, c)) Sync::color(m_openModule, c);
+            if (Module* own = settingOwner(m_openModule, c)) Sync::color(own, c);
         }
         if (r == 2) openSubPanel(c);
         changed = r == 1;
@@ -3234,7 +3248,7 @@ bool GUI::renderSetting(Setting* s) {
         // FUN_140087730(+0x434, +0x454, &+0x4d0, ImVec2(36, 19), -1.0f)
         if (toggleWidget(useLabel, useId, &w->enabled, ImVec2(36.0f, 19.0f), -1.0f)) {
             if (!w->enabled) openSubPanel(nullptr);                             // FUN_140178d10(page, 0)
-            if (ownsSetting(m_openModule, w)) Sync::whitelist(m_openModule, w); // FUN_140029550
+            if (Module* own = settingOwner(m_openModule, w)) Sync::whitelist(own, w); // FUN_140029550
         }
         if (w->enabled) {
             PushStyleColor(ImGuiCol_Button, V(0.15f, 0.15f, 0.16f, 1.0f));      // 1.77 col 0x15
@@ -3444,7 +3458,7 @@ void GUI::renderSubPanel() {
     int ret = panelBegin((float)x, 94.0f, 250.0f, 381.0f, title, true);
     panelBody(250.0f, 381.0f, title, true);
     if (auto* c = dynamic_cast<ColorSetting*>(m_subPanel)) {
-        if (colorPage(c) && ownsSetting(m_openModule, c)) Sync::color(m_openModule, c);
+        if (colorPage(c)) if (Module* own = settingOwner(m_openModule, c)) Sync::color(own, c);
     } else if (dynamic_cast<BlockListSetting*>(m_subPanel)) {
         renderBlocksPage();
     } else if (auto* g = dynamic_cast<GroupSetting*>(m_subPanel)) {
