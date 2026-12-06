@@ -131,8 +131,6 @@ target_link_libraries(VapeLite PRIVATE
     ole32
     windowscodecs
     ws2_32
-    winhttp
-    wininet
     advapi32
     shell32
     imm32

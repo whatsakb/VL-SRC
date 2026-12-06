@@ -23,8 +23,6 @@
 #include "render/LoadingScreen.h"
 #include "render/Timer.h"
 #include "render/OverlayFeeds.h"
-#include "network/HttpClient.h"
-#include "network/UpdateChecker.h"
 #include "gui/GUI.h"
 
 // NOT RECONSTRUCTED (out of scope by decision, 2026-12-03):
@@ -34,8 +32,9 @@
 //   Login form + network auth (FUN_1401945b0 stage -98 / FUN_140192d30); auth/ is a stand-in.
 //   (The startup screens themselves -- logo, picker FUN_140194190, stage dots -- are
 //   translated: GUI::renderStartup, state in render/LoadingScreen.)
-//   Cloud sync, profile server messages, public profiles, update checker, loader relay
-//     (network/UpdateChecker is a stand-in, not a translation).
+//   Cloud sync, profile server messages, public profiles, update checker, loader relay.
+//   The recon makes no connection to vape.gg at all (the update-check stand-in was removed
+//   2026-12-05 at the user's request).
 
 // FUN_1400ab7f0 (same API sequence; "Failed to adjust token privileges").
 static void acquireDebugPrivilege() {
@@ -144,23 +143,6 @@ static DWORD WINAPI renderThread(LPVOID) {
             L"Try joining a server before launching Vape.",
             L"VAPE LITE", MB_ICONERROR);
         ExitProcess(1);
-    }
-
-    // Phase 2.5: check for updates (stand-in; the update screen FUN_140193cc0 is out of scope)
-    {
-    TestLoader::stage("update check");
-        UpdateChecker& uc = UpdateChecker::get();
-        if (uc.check()) {
-            ls.setStage(LoadingScreen::kUpdate);
-
-            // The binary waits here for user to click "Update" or skip.
-            // We auto-skip for the reconstruction; real binary shows a button UI.
-            // If a manual update-download path is needed, startDownload() is available.
-            while (uc.getStatus() == UpdateChecker::Status::Downloading) {
-                if (!startupFrame()) { GUI::get().shutdown(); return 0; }
-            }
-            // After download: restart would be handled here (original relaunches new exe)
-        }
     }
 
     // Phase 3: loading stages (FUN_1401945b0 dots). TTD 2026-12-03: 1..11 are each written once,

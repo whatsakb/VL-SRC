@@ -1,5 +1,4 @@
 #include "Auth.h"
-#include "../network/HttpClient.h"
 #include <cstdio>
 #include <thread>
 #include <chrono>
